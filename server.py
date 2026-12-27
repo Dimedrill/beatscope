@@ -61,7 +61,25 @@ class Reply:
     audio: bytes = b""
 
 
+    mime: str = "audio/mp4"
+
 def fetch(video):
+    token = os.environ.get("APIFY_TOKEN","").strip()
+    if token:
+        from apify_audio import run
+        try:
+            code, data = run(video, token)
+        except TimeoutError:
+            return Reply(504, "timeout")
+        except Exception as exc:
+            print("Apify:",type(exc).__name__,flush=True)
+            return Reply(502,"actor_error")
+        if code == "ok":
+            return Reply(200,audio=data,mime="audio/mpeg")
+        if code == "rate_limited":
+            return Reply(429,code,parse_delay(data) or 0)
+        return Reply(502,code)
+
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "audio.m4a"
         try:
@@ -192,7 +210,7 @@ class App(SimpleHTTPRequestHandler):
         self.send_response(result.status)
         if result.delay:
             self.send_header("Retry-After", str(result.delay))
-        self.send_header("Content-Type","audio/mp4" if result.audio else "application/json")
+        self.send_header("Content-Type",result.mime if result.audio else "application/json")
         self.send_header("Content-Length",str(len(body)))
         self.send_header("Cache-Control","no-store")
         self.end_headers()

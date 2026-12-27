@@ -80,6 +80,8 @@ async function source(){
      throw reason==='rate_limited'?'YouTube временно ограничил запросы. После паузы нажми «Анализировать».':'Очередь заполнена. Повтори попытку после паузы.'
    }
    const explanation={
+     quota:'Исчерпан бесплатный лимит загрузок.',
+     access:'Сервис загрузки требует настройки доступа.',
      verification:'YouTube требует подтверждения входа на сервере.',
      denied:'YouTube отклонил запрос сервера.',
      limits:'Нужен ролик до 10 минут с аудиодорожкой до 32 МБ.',
@@ -132,14 +134,15 @@ save.onclick=async()=>{
  try{
    const ch=Array.from({length:Math.min(2,track.numberOfChannels)},(_,i)=>track.getChannelData(i))
    const a=document.createElement('a')
-   a.href=URL.createObjectURL(await run({format,ch}));a.download=base+'.'+format.toLowerCase();a.click()
+   const original=!local&&format==='MP3'&&previous?.blob.type==='audio/mpeg'
+   a.href=URL.createObjectURL(original?previous.blob:await run({format,ch}));a.download=base+'.'+format.toLowerCase();a.click()
    setTimeout(()=>URL.revokeObjectURL(a.href),60000);msg('')
  }catch{msg('Не удалось сохранить файл. Попробуй другой формат.')}finally{lock(false)}
 }
 function show(html){$('#info').innerHTML=html;$('dialog').showModal()}
 $('#close').onclick=()=>$('dialog').close()
-$('#help').onclick=()=>show('<h2>Как это работает</h2>Выбери свой файл или укажи ссылку на доступный ролик до 10 минут. Нажми «Анализировать». После анализа можно прослушать запись и скачать MP3 (320 кбит/с) или WAV (16 бит, 44,1 кГц).<br><br>Для точности используй запись с чётким ритмом и гармонией. Темп 70 и 140 BPM может описывать один бит при разном счёте. Если тональность меняется, проверь куплет и припев отдельно.')
-$('#about').onclick=()=>show('<h2>Обработка данных</h2>Анализ и экспорт выполняются на устройстве. Для YouTube идентификатор ролика передаётся серверу, который временно получает аудио. Хостинг может вести журналы запросов.<br><br>Анализ · <a href="https://essentia.upf.edu/">Essentia</a><br>MP3 · <a href="https://lame.sourceforge.net/">LAME</a><br><a href="https://github.com/Dimedrill/beatscope">Исходный код и лицензии</a>')
+$('#help').onclick=()=>show('<h2>Как это работает</h2>Выбери свой файл или укажи ссылку на доступный ролик до 10 минут. Нажми «Анализировать». После анализа можно прослушать запись и скачать MP3 (из ссылки — исходный MP3, при конвертации — 320 кбит/с) или WAV (16 бит, 44,1 кГц).<br><br>Для точности используй запись с чётким ритмом и гармонией. Темп 70 и 140 BPM может описывать один бит при разном счёте. Если тональность меняется, проверь куплет и припев отдельно.')
+$('#about').onclick=()=>show('<h2>Обработка данных</h2>Анализ и экспорт выполняются на устройстве. Для импорта сервер передаёт публичную ссылку в Apify загрузчику coder2077. Ссылка и результат могут сохраняться в истории Apify. Не вводи приватные ссылки. Хостинг может вести журналы запросов.<br><br>Анализ · <a href="https://essentia.upf.edu/">Essentia</a><br>MP3 · <a href="https://lame.sourceforge.net/">LAME</a><br><a href="https://github.com/Dimedrill/beatscope">Исходный код и лицензии</a>')
 function draw(){
  const c=$('canvas'),g=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight
  c.width=w*2;c.height=h*2;g.scale(2,2)
