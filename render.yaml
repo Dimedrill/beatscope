@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: beatscope-dimedrill
+    runtime: docker
+    plan: free
+    healthCheckPath: /

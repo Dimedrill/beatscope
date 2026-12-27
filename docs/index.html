@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BeatScope — темп и тональность бита</title>
+<link rel="stylesheet" href="style.css">
+<header><strong><svg width="35" height="34" viewBox="0 0 35 34" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M3 15v5m7-11v17m7-23v28m7-21v14m7-11v7"/></svg>BeatScope</strong><button id="help">Как это работает <span>?</span></button></header>
+<canvas aria-hidden="true"></canvas>
+<main>
+<h1>Анализатор битов<i>.</i></h1>
+<p>Узнай BPM и тональность бита, скачай его в MP3 или WAV</p>
+<section>
+<nav><button class="on" id="tube"><svg viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="4" fill="currentColor" stroke="none"/><path d="M10 9l5 3-5 3Z" fill="#141517" stroke="none"/></svg>YouTube</button>
+<button id="local"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5"/></svg>Загрузить файл</button></nav>
+<form>
+<div id="urlbox"><svg viewBox="0 0 24 24"><path d="M10 7l3-3a5 5 0 017 7l-3 3m-3 3-3 3a5 5 0 01-7-7l3-3m1 8 8-8"/></svg><input id="url" aria-label="Ссылка на YouTube" placeholder="Вставь ссылку на YouTube" type="url"><button type="button" id="paste">Вставить</button></div>
+<label id="drop" hidden><input type="file" id="file" accept="audio/*,video/mp4,video/webm" hidden><b id="name">Выбери файл или перетащи сюда</b><small>MP3, WAV, FLAC, M4A, MP4 · до 80 МБ и 10 минут</small></label>
+<div class="row"><b>Формат скачивания</b><div class="formats"><button type="button" class="on">MP3</button><button type="button">WAV</button></div></div>
+<button class="primary" id="go"><svg viewBox="0 0 24 24"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/></svg>Анализировать</button>
+</form>
+<div id="status" role="status"></div>
+<article hidden><b id="title"></b><audio controls></audio><div class="stats"><div>Темп<strong id="bpm"></strong><small id="alt"></small></div><div>Тональность<strong id="key"></strong><small id="second"></small></div></div><button id="save" class="primary"></button></article>
+</section>
+<small id="notice">Используй только свои видео или те, которые разрешено скачивать.</small>
+</main>
+<footer>© BeatScope <button id="about">Обработка данных</button></footer>
+<dialog><button id="close" aria-label="Закрыть">×</button><div id="info"></div></dialog>
+<script src="app.js"></script></html>
