@@ -2,7 +2,7 @@ const $=q=>document.querySelector(q), msg=t=>$('#status').textContent=t
 const audio=$('audio'), file=$('#file'),url=$('#url'),go=$('#go'),save=$('#save')
 let local=false, format='MP3', track,selected,base
 const pages=location.hostname.endsWith('.github.io')
-const api=''
+const api=pages?'https://beatscope-dimedrill.onrender.com':''
 function reset(){
  msg('');track=null;audio.pause();URL.revokeObjectURL(audio.src);audio.removeAttribute('src');$('article').hidden=true
 }
@@ -13,7 +13,7 @@ function mode(v){
 }
 $('#local').onclick=()=>mode(true)
 $('#tube').onclick=()=>mode(false)
-if(pages)mode(true)
+mode(false)
 url.oninput=reset
 $('#paste').onclick=async()=>{
  try{url.value=(await navigator.clipboard.readText()).trim();reset()}catch{url.focus();msg('Вставь ссылку вручную из буфера обмена.')}
@@ -41,9 +41,9 @@ async function source(){
  const host=u.hostname.replace(/^(www|m|music)\./,'')
  const id=host==='youtu.be'?u.pathname.slice(1):host==='youtube.com'?(u.pathname==='/watch'?u.searchParams.get('v'):u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1]):''
  if(!/^[\w-]{11}$/.test(id||''))throw 'Нужна ссылка на один ролик YouTube.'
- if(pages&&!api)throw 'На GitHub Pages доступен анализ файлов. Для ссылок нужен запуск сервера BeatScope.'
- msg('Получаю аудио с YouTube… Первый запуск может занять минуту.')
- const r=await fetch(api+'/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),signal:AbortSignal.timeout(150000)}).catch(()=>null)
+
+ msg('Получаю аудио с YouTube… После простоя запуск может занять до двух минут.')
+ const r=await fetch(api+'/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),signal:AbortSignal.timeout(225000)}).catch(()=>null)
  if(!r?.ok)throw r?.status===429?'Сервер занят. Попробуй через минуту.':'Не удалось получить аудио. Сервер или ролик недоступен. Можно загрузить свой файл.'
  base='BeatScope-'+id
  return r.blob()
@@ -114,6 +114,3 @@ function draw(){
  }
 }
 onresize=draw;draw()
-
-
-

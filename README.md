@@ -14,7 +14,7 @@
     docker run --rm -p 127.0.0.1:8080:8080 beatscope
 
 ## Публикация
-GitHub Pages раздаёт папку docs ветки main. Полную версию можно [развернуть на Render](https://render.com/deploy?repo=https://github.com/Dimedrill/beatscope) по render.yaml, план free. Для связи Pages с сервером после проверки домена указать его HTTPS-адрес в константе api файла docs/app.js. На Render фронтенд и API работают вместе.
+GitHub Pages раздаёт папку docs ветки main. Полную версию можно [развернуть на Render](https://render.com/deploy?repo=https://github.com/Dimedrill/beatscope) по render.yaml, план free. Страница https://dimedrill.github.io/beatscope/ обращается к https://beatscope-dimedrill.onrender.com только для импорта по ссылке. При смене домена обновите api в docs/app.js. На Render фронтенд и API работают вместе.
 
 Импорт для собственных видео и разрешённых загрузок принимает ID одного YouTube-ролика, до 600 секунд, M4A до 32 МиБ. Сервер не использует cookies, хранит файл во временном каталоге на время запроса. YouTube может запрещать доступ из дата-центров. При ошибке используйте локальный оригинал. Для публичной нагрузки нужны внешний лимит запросов и мониторинг квот хостинга.
 
