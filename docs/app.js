@@ -48,6 +48,7 @@ async function source(){
    if(r?.status===429)throw 'Сервер занят. Попробуй через минуту.'
    const reason=r && (await r.json().catch(()=>({}))).error
    const explanation={
+     rate_limited:'YouTube временно ограничил запросы с сервера. Попробуй позже.',
      verification:'YouTube требует подтверждения входа на сервере.',
      denied:'YouTube отклонил запрос сервера.',
      limits:'Нужен ролик до 10 минут с аудиодорожкой до 32 МБ.',
@@ -89,7 +90,7 @@ $('form').onsubmit=async ev=>{
    $('#title').textContent=base;audio.src=URL.createObjectURL(blob)
    save.textContent='Скачать '+format;$('article').hidden=false
    $('article').scrollIntoView({behavior:'smooth',block:'nearest'})
- }catch(e){msg(typeof e==='string'?e:'Не получилось прочитать аудио. Попробуй MP3 или WAV.');console.error(e)}
+ }catch(e){msg(typeof e==='string'?e:'Не получилось прочитать аудио. Попробуй MP3 или WAV.');if(!local){const b=document.createElement('button');b.textContent='Выбрать файл с устройства';b.className='fallback';b.onclick=()=>{mode(true);file.click()};document.getElementById('status').append(b)}console.error(e)}
  finally{lock(false)}
 }
 save.onclick=async()=>{

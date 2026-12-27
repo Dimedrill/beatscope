@@ -19,6 +19,8 @@ valid=b'{"id":"AbCdEfG1234"}'
 with patch('server.subprocess.run') as proc:
  proc.return_value.returncode=1
  assert post(valid)[0]==502
+ proc.return_value.stderr=b"HTTP Error 429: Too Many Requests"
+ assert post(valid)[0]==503
  def fake(args,**kw):
   global path
   path=Path(args[-2])
@@ -30,5 +32,3 @@ with patch('server.subprocess.run') as proc:
  srv.server_close()
  assert not path.exists()
 srv.shutdown()
-
-

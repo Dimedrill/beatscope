@@ -55,11 +55,11 @@ class App(SimpleHTTPRequestHandler):
                 if proc.returncode or not target.exists() or not 0 < target.stat().st_size <= 32*1024**2:
                     detail = proc.stderr.lower() if isinstance(proc.stderr, bytes) else b""
                     if detail:
-                        diagnostic = re.sub(rb"https?://\S+|[\w-]{11,}", b"[...]", detail)
+                        diagnostic = re.sub(rb"https?://\S+|[\w-]{11,}", b"[...]", detail.replace(video.encode().lower(), b"[id]"))
                         print("Audio import:", diagnostic[-750:].decode("utf-8","replace"), flush=True)
                     # Expose only fixed categories. Never return video URLs or raw logs.
                     reason = "source_error" if proc.returncode else "limits"
-                    for token, code in [(b"not a bot","verification"), (b"sign in","verification"),
+                    for token, code in [(b"429: too many requests","rate_limited"), (b"not a bot","verification"), (b"sign in","verification"),
                                         (b"format is not available","format"), (b"403","denied"),
                                         (b"video unavailable","unavailable"), (b"private video","private"),
                                         (b"timed out","timeout"), (b"failed to resolve","dns"),
@@ -68,7 +68,7 @@ class App(SimpleHTTPRequestHandler):
                             reason = code
                             break
                     body = json.dumps({"error":reason}).encode()
-                    self.send_response(502)
+                    self.send_response(503 if reason == "rate_limited" else 502)
                     self.send_header("Content-Type","application/json")
                     self.send_header("Content-Length",str(len(body)))
                     self.end_headers()
