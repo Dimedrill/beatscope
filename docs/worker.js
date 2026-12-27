@@ -1,5 +1,5 @@
 var exports={}
-importScripts('analyze.js')
+importScripts('analyze.js?v=2')
 function encode(ch,format){
  const n=ch.length,len=ch[0].length
  const pcm=x=>Math.round(Math.max(-1,Math.min(1,x))*32767)
@@ -26,3 +26,4 @@ onmessage=({data})=>{
  const e=new Essentia(Module)
  postMessage({result:analyze(data.x,e,(i,n)=>postMessage({msg:'Анализ ритма и гармонии · '+i+' из '+n}))})
 }
+

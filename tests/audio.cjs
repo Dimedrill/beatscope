@@ -14,3 +14,7 @@ for(const [tempo,root,third,label] of [[90,57,3,'A минор'],[120,60,4,'C м�
 }
 
 
+const tone=Float32Array.from({length:441000},(_,i)=>Math.sin(i*.062)*Math.exp(-(i%22050)/800))
+const result=analyze(tone,e)
+assert.equal(result.tempo,120)
+assert.ok(!result.key)

@@ -50,7 +50,7 @@ async function source(){
 }
 function run(data){
  return new Promise((ok,fail)=>{
-   const w=new Worker('worker.js')
+   const w=new Worker('worker.js?v=2')
    w.onerror=e=>{console.error(e.message);w.terminate();fail('Ошибка обработки. Попробуй более короткий файл.')}
    w.onmessage=({data})=>{if(data.msg)return msg(data.msg);w.terminate();ok(data.result)}
    w.postMessage(data,data.x?[data.x.buffer]:[])
@@ -73,7 +73,7 @@ $('form').onsubmit=async ev=>{
    $('#bpm').textContent=r.tempo?r.tempo+' BPM':'—'
    $('#alt').textContent=r.tempo?(r.weak?'Проверь также ':'Другой счёт · ')+ +(r.tempo*(r.tempo>=110?.5:2)).toFixed(2)+' BPM':''
    $('#key').textContent=r.key||'—'
-   $('#second').textContent=r.alternative?'Возможно '+r.alternative:''
+   $('#second').textContent=r.alternative?'Возможно '+r.alternative:r.key?'':'Недостаточно гармонических данных'
    $('#title').textContent=base;audio.src=URL.createObjectURL(blob)
    save.textContent='Скачать '+format;$('article').hidden=false
    $('article').scrollIntoView({behavior:'smooth',block:'nearest'})
@@ -114,4 +114,6 @@ function draw(){
  }
 }
 onresize=draw;draw()
+
+
 
