@@ -30,6 +30,17 @@ def parse_delay(value, now=None):
 
 def download(video, target):
     # This subprocess exits immediately on the first upstream 429.
+    if os.getenv("IMPORT_ENGINE") == "cobalt":
+        import cobalt_client
+        result, delay = cobalt_client.download(video, target)
+        print("Import:", result, flush=True)
+        if result == "rate_limited":
+            print("PAUSE", parse_delay(delay) or 0, file=sys.stderr)
+            return 75
+        if result != "ok":
+            print("cobalt:" + result, file=sys.stderr)
+            return 1
+        return 0
     import yt_dlp
     from yt_dlp.networking.exceptions import HTTPError
 
@@ -66,7 +77,7 @@ def fetch(video):
         target = Path(tmp) / "audio.m4a"
         try:
             proc = subprocess.run([sys.executable, str(ROOT / "server.py"), "--fetch", video, str(target)],
-                                  timeout=100, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL)
+                                  timeout=100, stderr=subprocess.PIPE, stdout=None if os.getenv("IMPORT_ENGINE") == "cobalt" else subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return Reply(504, "timeout")
         detail = proc.stderr.lower()
@@ -74,6 +85,8 @@ def fetch(video):
         if proc.returncode == 75 or pause or b"429: too many requests" in detail:
             return Reply(429, "rate_limited", int(pause[1]) if pause else 0)
         if proc.returncode:
+            if detail.strip() in (b"cobalt:verification", b"cobalt:limits", b"cobalt:unavailable"):
+                return Reply(502, detail.strip().decode().split(":")[1])
             for token, code in [(b"not a bot","verification"), (b"sign in","verification"),
                                 (b"format is not available","format"), (b"403","denied"),
                                 (b"video unavailable","unavailable"), (b"private video","private"),
@@ -192,7 +205,8 @@ class App(SimpleHTTPRequestHandler):
         self.send_response(result.status)
         if result.delay:
             self.send_header("Retry-After", str(result.delay))
-        self.send_header("Content-Type","audio/mp4" if result.audio else "application/json")
+        mime = "audio/webm" if result.audio.startswith(bytes.fromhex("1a45dfa3")) else "audio/mp4"
+        self.send_header("Content-Type",mime if result.audio else "application/json")
         self.send_header("Content-Length",str(len(body)))
         self.send_header("Cache-Control","no-store")
         self.end_headers()
