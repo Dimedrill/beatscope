@@ -3,6 +3,29 @@ const audio=$('audio'), file=$('#file'),url=$('#url'),go=$('#go'),save=$('#save'
 let local=false, format='MP3', track,selected,base
 const pages=location.hostname.endsWith('.github.io')
 const api=pages?'https://beatscope-dimedrill.onrender.com':''
+let busy=false,previous=null,until=0,timer
+const pauseKey='beatscope.pause'
+try{until=Number(localStorage.getItem(pauseKey))||0}catch{}
+const countdown=document.createElement('div')
+countdown.id='countdown'
+go.after(countdown)
+function refresh(){
+ clearTimeout(timer)
+ const left=Math.max(0,Math.ceil((until-Date.now())/1000))
+ go.disabled=busy||(!local&&left>0)
+ countdown.hidden=local||!left
+ if(!countdown.hidden){
+   const clock=[Math.floor(left/60),left%60].map(v=>String(v).padStart(2,'0')).join(':')
+   countdown.textContent='Следующая попытка через '+clock+' · Файлы доступны сейчас'
+   timer=setTimeout(refresh,1000)
+ }
+}
+function pause(seconds){
+ until=Date.now()+seconds*1000
+ try{localStorage.setItem(pauseKey,String(until))}catch{}
+ refresh()
+}
+addEventListener('storage',e=>{if(e.key===pauseKey){until=Number(e.newValue)||0;refresh()}})
 function reset(){
  msg('');track=null;audio.pause();URL.revokeObjectURL(audio.src);audio.removeAttribute('src');$('article').hidden=true
 }
@@ -10,6 +33,7 @@ function mode(v){
  reset();local=v;$('#local').classList.toggle('on',v);$('#tube').classList.toggle('on',!v)
  $('#urlbox').hidden=v;$('#drop').hidden=!v;url.disabled=v
  $('#notice').textContent=v?'Файл обрабатывается в браузере и остаётся на устройстве.':'Используй только свои видео или те, которые разрешено скачивать.'
+ refresh()
 }
 $('#local').onclick=()=>mode(true)
 $('#tube').onclick=()=>mode(false)
@@ -26,8 +50,10 @@ for(const btn of document.querySelectorAll('.formats button'))btn.onclick=()=>{
  $('.formats .on').classList.remove('on');btn.classList.add('on');format=btn.textContent;save.textContent='Скачать '+format
 }
 function lock(v){
+ busy=v
  for(const el of document.querySelectorAll('section button,section input'))el.disabled=v
  url.disabled=v||local
+ refresh()
 }
 async function source(){
  if(local){
@@ -42,13 +68,18 @@ async function source(){
  const id=host==='youtu.be'?u.pathname.slice(1):host==='youtube.com'?(u.pathname==='/watch'?u.searchParams.get('v'):u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1]):''
  if(!/^[\w-]{11}$/.test(id||''))throw 'Нужна ссылка на один ролик YouTube.'
 
- msg('Получаю аудио с YouTube… После простоя запуск может занять до двух минут.')
- const r=await fetch(api+'/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),signal:AbortSignal.timeout(225000)}).catch(()=>null)
+ base='BeatScope-'+id
+ if(previous?.id===id)return previous.blob
+ msg('Жду очередь и получаю аудио… После простоя запуск может занять до двух минут.')
+ const r=await fetch(api+'/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),signal:AbortSignal.timeout(340000)}).catch(()=>null)
  if(!r?.ok){
-   if(r?.status===429)throw 'Сервер занят. Попробуй через минуту.'
-   const reason=r && (await r.json().catch(()=>({}))).error
+   const detail=r && await r.json().catch(()=>({}))
+   const reason=detail?.error
+   if(r?.status===429||reason==='rate_limited'){
+     pause(Number(r.headers.get('Retry-After'))||detail?.retryAfter||60)
+     throw reason==='rate_limited'?'YouTube временно ограничил запросы. После паузы нажми «Анализировать».':'Очередь заполнена. Повтори попытку после паузы.'
+   }
    const explanation={
-     rate_limited:'YouTube временно ограничил запросы с сервера. Попробуй позже.',
      verification:'YouTube требует подтверждения входа на сервере.',
      denied:'YouTube отклонил запрос сервера.',
      limits:'Нужен ролик до 10 минут с аудиодорожкой до 32 МБ.',
@@ -58,8 +89,9 @@ async function source(){
    }
    throw (explanation[reason]||'Не удалось получить аудио с YouTube.')+' Можно выбрать «Загрузить файл» и открыть оригинал, в том числе MP4.'
  }
- base='BeatScope-'+id
- return r.blob()
+ const blob=await r.blob()
+ previous={id,blob}
+ return blob
 }
 function run(data){
  return new Promise((ok,fail)=>{
@@ -70,7 +102,9 @@ function run(data){
  })
 }
 $('form').onsubmit=async ev=>{
- ev.preventDefault();reset();lock(true)
+ ev.preventDefault()
+ if(busy||(!local&&Date.now()<until))return
+ reset();lock(true)
  try{
    const blob=await source()
    msg('Читаю аудиодорожку…')

@@ -10,7 +10,145 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 ORIGIN = "https://dimedrill.github.io"
-SLOTS = threading.BoundedSemaphore(2)
+import math
+import time
+from collections import deque
+from email.utils import parsedate_to_datetime
+from concurrent.futures import Future
+from dataclasses import dataclass
+
+def parse_delay(value, now=None):
+    value = (value or "").strip()
+    if re.fullmatch(r"[0-9]{1,12}", value):
+        return max(1, int(value))
+    try:
+        until = parsedate_to_datetime(value).timestamp()
+        return max(1, math.ceil(until - (time.time() if now is None else now)))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def download(video, target):
+    # This subprocess exits immediately on the first upstream 429.
+    import yt_dlp
+    from yt_dlp.networking.exceptions import HTTPError
+
+    class RespectLimits(yt_dlp.YoutubeDL):
+        def urlopen(self, req):
+            try:
+                return super().urlopen(req)
+            except HTTPError as exc:
+                if exc.status != 429:
+                    raise
+                delay = parse_delay(exc.response.headers.get("Retry-After"))
+                print("PAUSE", delay or 0, file=sys.stderr, flush=True)
+                raise SystemExit(75)
+
+    options = dict(quiet=True, noprogress=True, cachedir=False, noplaylist=True,
+                   js_runtimes={"node": {}}, socket_timeout=12, max_filesize=32*1024**2,
+                   retries=0, extractor_retries=0, fragment_retries=0,
+                   match_filter=yt_dlp.utils.match_filter_func("duration <= 600 & !is_live"),
+                   format="bestaudio[ext=m4a][protocol=https]", outtmpl=target)
+    with RespectLimits(options) as client:
+        return client.download(["https://www.youtube.com/watch?v=" + video])
+
+
+@dataclass
+class Reply:
+    status: int
+    error: str = ""
+    delay: int = 0
+    audio: bytes = b""
+
+
+def fetch(video):
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "audio.m4a"
+        try:
+            proc = subprocess.run([sys.executable, str(ROOT / "server.py"), "--fetch", video, str(target)],
+                                  timeout=100, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return Reply(504, "timeout")
+        detail = proc.stderr.lower()
+        pause = re.search(rb"pause (\d+)", detail)
+        if proc.returncode == 75 or pause or b"429: too many requests" in detail:
+            return Reply(429, "rate_limited", int(pause[1]) if pause else 0)
+        if proc.returncode:
+            for token, code in [(b"not a bot","verification"), (b"sign in","verification"),
+                                (b"format is not available","format"), (b"403","denied"),
+                                (b"video unavailable","unavailable"), (b"private video","private"),
+                                (b"timed out","timeout"), (b"failed to resolve","dns")]:
+                if token in detail:
+                    return Reply(502, code)
+            return Reply(502, "source_error")
+        if not target.exists() or not 0 < target.stat().st_size <= 32*1024**2:
+            return Reply(502, "limits")
+        return Reply(200, audio=target.read_bytes())
+
+
+class ImportQueue:
+    def __init__(self, gap=5, clock=time.monotonic):
+        self.cv = threading.Condition()
+        self.pending = {}
+        self.order = deque()
+        self.clock, self.gap = clock, gap
+        self.resume = self.next_start = self.strikes = 0
+
+    def remaining(self):
+        return max(0, math.ceil(self.resume - self.clock()))
+
+    def submit(self, video):
+        with self.cv:
+            if self.remaining():
+                return Reply(429, "rate_limited", self.remaining())
+            shared = self.pending.get(video)
+            if shared is None:
+                if len(self.order) >= 5:
+                    return Reply(429, "queue_full", 30)
+                job = self.pending[video] = Future()
+                self.order.append(video)
+                deadline = self.clock() + 110
+                while self.order[0] != video or self.clock() < self.next_start:
+                    if job.done():
+                        return job.result()
+                    left = deadline - self.clock()
+                    if left <= 0:
+                        self.order.remove(video)
+                        self.pending.pop(video)
+                        job.set_result(Reply(429, "queue_full", 30))
+                        self.cv.notify_all()
+                        return job.result()
+                    self.cv.wait(left if self.order[0] != video else min(left, max(0,self.next_start-self.clock())))
+                    if job.done():
+                        return job.result()
+        if shared is not None:
+            return shared.result()
+        try:
+            result = fetch(video)
+        except Exception:
+            result = Reply(502, "source_error")
+        with self.cv:
+            self.order.popleft()
+            self.pending.pop(video)
+            self.next_start = self.clock() + self.gap
+            if result.error == "rate_limited":
+                self.strikes = min(5, self.strikes + 1)
+                result.delay = max(self.gap, result.delay or min(3600, 300 * 2**(self.strikes-1)))
+                self.resume = self.clock() + result.delay
+                for waiting in self.pending.values():
+                    waiting.set_result(result)
+                self.pending.clear()
+                self.order.clear()
+            elif result.status == 200:
+                self.strikes = 0
+            job.set_result(result)
+            self.cv.notify_all()
+        return result
+
+
+QUEUE = ImportQueue()
+SLOTS = threading.BoundedSemaphore(10)
+
 
 
 class App(SimpleHTTPRequestHandler):
@@ -20,6 +158,7 @@ class App(SimpleHTTPRequestHandler):
     def end_headers(self):
         if self.headers.get("Origin") == ORIGIN:
             self.send_header("Access-Control-Allow-Origin", ORIGIN)
+            self.send_header("Access-Control-Expose-Headers", "Retry-After")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -42,50 +181,25 @@ class App(SimpleHTTPRequestHandler):
         except (ValueError, KeyError, TypeError):
             return self.send_error(400)
         if not SLOTS.acquire(False):
-            return self.send_error(429)
+            return self.reply(Reply(429, "queue_full", 30))
         try:
-            with tempfile.TemporaryDirectory() as tmp:
-                target = Path(tmp) / "audio.m4a"
-                args = [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
-                        "--no-cache-dir", "--no-progress", "--quiet", "--js-runtimes", "node",
-                        "--match-filter", "duration <= 600 & !is_live", "--max-filesize", "32M",
-                        "--retries", "1", "--socket-timeout", "12", "-f", "bestaudio[ext=m4a][protocol=https]",
-                        "-o", str(target), "https://www.youtube.com/watch?v=" + video]
-                proc = subprocess.run(args, timeout=100, stderr=subprocess.PIPE)
-                if proc.returncode or not target.exists() or not 0 < target.stat().st_size <= 32*1024**2:
-                    detail = proc.stderr.lower() if isinstance(proc.stderr, bytes) else b""
-                    if detail:
-                        diagnostic = re.sub(rb"https?://\S+|[\w-]{11,}", b"[...]", detail.replace(video.encode().lower(), b"[id]"))
-                        print("Audio import:", diagnostic[-750:].decode("utf-8","replace"), flush=True)
-                    # Expose only fixed categories. Never return video URLs or raw logs.
-                    reason = "source_error" if proc.returncode else "limits"
-                    for token, code in [(b"429: too many requests","rate_limited"), (b"not a bot","verification"), (b"sign in","verification"),
-                                        (b"format is not available","format"), (b"403","denied"),
-                                        (b"video unavailable","unavailable"), (b"private video","private"),
-                                        (b"timed out","timeout"), (b"failed to resolve","dns"),
-                                        (b"invalid filter","filter"), (b"no module named","module")]:
-                        if token in detail:
-                            reason = code
-                            break
-                    body = json.dumps({"error":reason}).encode()
-                    self.send_response(503 if reason == "rate_limited" else 502)
-                    self.send_header("Content-Type","application/json")
-                    self.send_header("Content-Length",str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", "audio/mp4")
-                self.send_header("Content-Length", str(target.stat().st_size))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                with target.open("rb") as stream:
-                    self.copyfile(stream, self.wfile)
-        except subprocess.TimeoutExpired:
-            self.send_error(504)
+            self.reply(QUEUE.submit(video))
         finally:
             SLOTS.release()
 
+    def reply(self, result):
+        body = result.audio or json.dumps({"error": result.error, "retryAfter": result.delay}).encode()
+        self.send_response(result.status)
+        if result.delay:
+            self.send_header("Retry-After", str(result.delay))
+        self.send_header("Content-Type","audio/mp4" if result.audio else "application/json")
+        self.send_header("Content-Length",str(len(body)))
+        self.send_header("Cache-Control","no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--fetch":
+        sys.exit(download(sys.argv[2], sys.argv[3]))
     ThreadingHTTPServer((os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "8080"))), App).serve_forever()

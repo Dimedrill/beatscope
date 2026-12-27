@@ -42,3 +42,4 @@ footer{height:68px;border-top:1px solid #222327}
 dialog{max-width:min(500px,92%);padding:26px;line-height:1.65}dialog::backdrop{background:#000a}#close{float:right;font-size:25px}a{color:var(--green)}
 @media(max-width:620px){header{height:66px}header strong{font-size:19px;gap:5px}header button,footer{font-size:12px}section{padding:0 15px 18px;border-radius:18px}nav button{height:57px;font-size:13px;gap:6px}nav{margin-bottom:18px}#urlbox{padding:0 9px;gap:4px}#urlbox svg{display:none}input,.row{font-size:13px}.formats button,#paste{padding:8px 10px}p{max-width:320px;margin:14px auto 28px}h1{font-size:9.1vw}small{font-size:12px}canvas{top:0;height:100svh}.stats strong{font-size:20px}}
 .fallback{margin:14px auto 0;color:var(--green);font-size:15px}
+#countdown{margin-top:16px;color:var(--green);font-size:14px;font-variant-numeric:tabular-nums}
