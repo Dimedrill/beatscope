@@ -51,9 +51,26 @@ class App(SimpleHTTPRequestHandler):
                         "--match-filter", "duration <= 600 & !is_live", "--max-filesize", "32M",
                         "--retries", "1", "--socket-timeout", "12", "-f", "bestaudio[ext=m4a][protocol=https]",
                         "-o", str(target), "https://www.youtube.com/watch?v=" + video]
-                proc = subprocess.run(args, timeout=100, stderr=subprocess.DEVNULL)
+                proc = subprocess.run(args, timeout=100, stderr=subprocess.PIPE)
                 if proc.returncode or not target.exists() or not 0 < target.stat().st_size <= 32*1024**2:
-                    return self.send_error(502)
+                    detail = proc.stderr.lower() if isinstance(proc.stderr, bytes) else b""
+                    # Expose only fixed categories. Never return video URLs or raw logs.
+                    reason = "source_error" if proc.returncode else "limits"
+                    for token, code in [(b"not a bot","verification"), (b"sign in","verification"),
+                                        (b"format is not available","format"), (b"403","denied"),
+                                        (b"video unavailable","unavailable"), (b"private video","private"),
+                                        (b"timed out","timeout"), (b"failed to resolve","dns"),
+                                        (b"invalid filter","filter"), (b"no module named","module")]:
+                        if token in detail:
+                            reason = code
+                            break
+                    body = json.dumps({"error":reason}).encode()
+                    self.send_response(502)
+                    self.send_header("Content-Type","application/json")
+                    self.send_header("Content-Length",str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/mp4")
                 self.send_header("Content-Length", str(target.stat().st_size))

@@ -44,7 +44,19 @@ async function source(){
 
  msg('Получаю аудио с YouTube… После простоя запуск может занять до двух минут.')
  const r=await fetch(api+'/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),signal:AbortSignal.timeout(225000)}).catch(()=>null)
- if(!r?.ok)throw r?.status===429?'Сервер занят. Попробуй через минуту.':'Не удалось получить аудио. Сервер или ролик недоступен. Можно загрузить свой файл.'
+ if(!r?.ok){
+   if(r?.status===429)throw 'Сервер занят. Попробуй через минуту.'
+   const reason=r && (await r.json().catch(()=>({}))).error
+   const explanation={
+     verification:'YouTube требует подтверждения входа на сервере.',
+     denied:'YouTube отклонил запрос сервера.',
+     limits:'Нужен ролик до 10 минут с аудиодорожкой до 32 МБ.',
+     format:'У ролика нет доступной дорожки M4A.',
+     private:'Ролик закрыт для общего доступа.',
+     unavailable:'Ролик недоступен на YouTube.'
+   }
+   throw (explanation[reason]||'Не удалось получить аудио с YouTube.')+' Можно выбрать «Загрузить файл» и открыть оригинал, в том числе MP4.'
+ }
  base='BeatScope-'+id
  return r.blob()
 }
