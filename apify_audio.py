@@ -4,25 +4,39 @@ import ipaddress
 import json
 import re
 import socket
+import subprocess
+import tempfile
+from pathlib import Path
 import time
 from urllib.parse import urlsplit, urljoin
 
 PATH = ("/v2/actors/WzOol1rY8axvAo8Pg/run-sync-get-dataset-items"
         "?timeout=85&maxTotalChargeUsd=0.01&memory=256&limit=1")
 LIMIT = 32 * 1024**2
+VIDEO_LIMIT = 128 * 1024**2
 _links = {}  # Access serialized by ImportQueue. Never log signed URLs.
 
 
 def run(video, token):
+    # FastSaver's "audio" and "m4a" modes can both deliver MP3.
+    result = request_track(video, token, "480p")
+    if result[0] in ("no_track", "video_limit", "unavailable"):
+        print("MP3 fallback", result[0], flush=True)
+        return request_track(video, token, "mp3")
+    return result
+
+
+def request_track(video, token, quality):
     now = time.monotonic()
     for key, (expires, _) in list(_links.items()):
         if expires <= now:
             del _links[key]
-    if video in _links:
-        return retrieve(_links.pop(video)[1])
+    key = (video, quality)
+    if key in _links:
+        return retrieve(_links.pop(key)[1])
     conn = http.client.HTTPSConnection("api.apify.com", timeout=90)
     try:
-        payload = {"urls": ["https://www.youtube.com/watch?v=" + video], "format": "mp3"}
+        payload = {"urls": ["https://www.youtube.com/watch?v=" + video], "format": quality}
         conn.request("POST", PATH, json.dumps(payload), {
             "Content-Type":"application/json", "Authorization":"Bearer " + token})
         resp = conn.getresponse()
@@ -41,13 +55,13 @@ def run(video, token):
     if not isinstance(rows,list) or not rows or not isinstance(rows[0],dict):
         return "unavailable", None
     item = rows[0]
-    if not item.get("ok") or item.get("format") != "mp3" or not item.get("download_url"):
+    if not item.get("ok") or not item.get("download_url"):
         return "unavailable", None
     address = item["download_url"]
-    _links[video] = (time.monotonic()+60, address)
+    _links[key] = (time.monotonic()+60, address)
     result = retrieve(address)
     if result[0] not in ("ok", "download_error", "invalid_audio"):
-        _links.pop(video, None)
+        _links.pop(key, None)
     return result
 
 
@@ -69,6 +83,38 @@ def download_connection(u, first):
     conn._create_connection = lambda addr, timeout, source_address: socket.create_connection(
         (str(addresses[0]), 443), timeout, source_address)
     return conn
+
+
+def extract_track(resp, expected):
+    import imageio_ffmpeg
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = Path(tmp)/"source.mp4", Path(tmp)/"track.m4a"
+        with src.open("wb") as out:
+            while chunk := resp.read(256 * 1024):
+                if out.tell()+len(chunk) > VIDEO_LIMIT:
+                    return "video_limit", None
+                out.write(chunk)
+        if expected and src.stat().st_size != int(expected):
+            return "download_error", None
+        with src.open("rb") as f:
+            head = f.read(16)
+        if head[4:8] != b"ftyp":
+            if src.stat().st_size > LIMIT:
+                return "limits", None
+            if src.stat().st_size >= 100 and (head.startswith(b"ID3") or
+                    (head[0] == 255 and head[1]&224 == 224)):
+                return "ok", src.read_bytes()
+            return "invalid_audio", None
+        # Only demux the first audio stream. Never decode video or transcode audio.
+        cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-v", "error",
+               "-protocol_whitelist", "file", "-f", "mov", "-i", str(src),
+               "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
+               "-c:a", "copy", "-fs", str(LIMIT+1), str(dst)]
+        if subprocess.run(cmd, timeout=30, stderr=subprocess.DEVNULL).returncode:
+            return "no_track", None
+        if not 100 < dst.stat().st_size <= LIMIT:
+            return "limits", None
+        return "ok", dst.read_bytes()
 
 
 def retrieve(address):
@@ -97,15 +143,9 @@ def retrieve(address):
             if resp.status != 200:
                 return ("download_error" if resp.status >= 500 or resp.status == 408 else "download_rejected"), None
             expected = resp.getheader("Content-Length")
-            if expected and int(expected)>LIMIT:
-                return "limits", None
-            audio = resp.read(LIMIT+1)
-            if len(audio)>LIMIT:
-                return "limits", None
-            if (expected and int(expected)!=len(audio)) or len(audio)<100 or not (
-                    audio.startswith(b"ID3") or (audio[0]==255 and audio[1]&224==224)):
-                return "invalid_audio", None
-            return "ok",audio
+            if expected and int(expected)>VIDEO_LIMIT:
+                return "video_limit", None
+            return extract_track(resp, expected)
         finally:
             conn.close()
     return "download_error",None

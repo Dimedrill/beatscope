@@ -50,8 +50,16 @@ function pick(f){if(f&&!go.disabled){reset();selected=f;$('#name').textContent=f
 file.onchange=()=>pick(file.files[0])
 $('#drop').ondragover=e=>e.preventDefault()
 $('#drop').ondrop=e=>{e.preventDefault();pick(e.dataTransfer.files[0])}
+function updateQuality(){
+ const label=$('#quality')
+ label.hidden=local||!previous
+ if(label.hidden)return
+ const mp3=previous.blob.type==='audio/mpeg'
+ const output=format==='WAV'?'WAV · 16 бит · 44,1 кГц':mp3?'MP3 без перекодирования':'MP3 · 320 кбит/с'
+ label.textContent=(mp3?'Источник MP3':'Источник M4A')+' → '+output
+}
 for(const btn of document.querySelectorAll('.formats button'))btn.onclick=()=>{
- $('.formats .on').classList.remove('on');btn.classList.add('on');format=btn.textContent;save.textContent='Скачать '+format
+ $('.formats .on').classList.remove('on');btn.classList.add('on');format=btn.textContent;updateQuality();save.textContent='Скачать '+format
 }
 function lock(v){
  busy=v
@@ -151,7 +159,7 @@ $('form').onsubmit=async ev=>{
    $('#key').textContent=r.key||'—'
    $('#second').textContent=r.alternative?'Возможно '+r.alternative:r.key?'':'Недостаточно гармонических данных'
    $('#title').textContent=base;audio.src=URL.createObjectURL(blob)
-   save.textContent='Скачать '+format;$('article').hidden=false
+   updateQuality();save.textContent='Скачать '+format;$('article').hidden=false
    $('article').scrollIntoView({behavior:'smooth',block:'nearest'})
  }catch(e){msg(typeof e==='string'?e:'Не получилось прочитать аудио. Попробуй MP3 или WAV.');if(!local){const b=document.createElement('button');b.textContent='Выбрать файл с устройства';b.className='fallback';b.onclick=()=>{mode(true);file.click()};document.getElementById('status').append(b)}console.error(e)}
  finally{lock(false)}
@@ -169,8 +177,8 @@ save.onclick=async()=>{
 }
 function show(html){$('#info').innerHTML=html;$('dialog').showModal()}
 $('#close').onclick=()=>$('dialog').close()
-$('#help').onclick=()=>show('<h2>Как это работает</h2>Выбери свой файл или укажи ссылку на доступный ролик до 10 минут. Нажми «Анализировать». После анализа можно прослушать запись. Для ссылок YouTube доступно скачивание MP3 или WAV (16 бит, 44,1 кГц).<br><br>Для точности используй запись с чётким ритмом и гармонией. Темп 70 и 140 BPM может описывать один бит при разном счёте. Если тональность меняется, проверь куплет и припев отдельно.')
-$('#about').onclick=()=>show('<h2>Обработка данных</h2>Анализ и экспорт выполняются на устройстве. Для импорта сервер передаёт публичную ссылку в Apify загрузчику coder2077. Ссылка и результат могут сохраняться в истории Apify. Не вводи приватные ссылки. Хостинг может вести журналы запросов.<br><br>Анализ · <a href="https://essentia.upf.edu/">Essentia</a><br>MP3 · <a href="https://lame.sourceforge.net/">LAME</a><br><a href="https://github.com/Dimedrill/beatscope">Исходный код и лицензии</a>')
+$('#help').onclick=()=>show('<h2>Как это работает</h2>Выбери свой файл или укажи ссылку на доступный ролик до 10 минут. Нажми «Анализировать». После анализа можно прослушать запись. Для ссылок YouTube доступно скачивание MP3 (320 кбит/с) или WAV (16 бит, 44,1 кГц). Если доступен только MP3, он сохраняется без перекодирования. WAV не восстанавливает детали, потерянные при сжатии.<br><br>Для точности используй запись с чётким ритмом и гармонией. Темп 70 и 140 BPM может описывать один бит при разном счёте. Если тональность меняется, проверь куплет и припев отдельно.')
+$('#about').onclick=()=>show('<h2>Обработка данных</h2>Анализ и экспорт выполняются на устройстве. Для импорта сервер временно загружает ролик, извлекает звук и удаляет временные файлы. Сайт передаёт публичную ссылку в Apify загрузчику coder2077. Ссылка и результат могут сохраняться в истории Apify. Не вводи приватные ссылки. Хостинг может вести журналы запросов.<br><br>Анализ · <a href="https://essentia.upf.edu/">Essentia</a><br>MP3 · <a href="https://lame.sourceforge.net/">LAME</a><br><a href="https://github.com/Dimedrill/beatscope">Исходный код и лицензии</a>')
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 let frame,last=-Infinity
 function animate(now){

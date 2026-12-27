@@ -27,7 +27,7 @@ def response(body,status=200,header=None):
     res=MagicMock()
     res.status=status
     res.getheader.return_value=header
-    res.read.return_value=body
+    res.read.side_effect=[body,b""]
     return res
 
 link="https://balerion.fastsaver.io/dl?x=sample"

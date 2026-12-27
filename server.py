@@ -75,7 +75,9 @@ def fetch(video):
             print("Apify:",type(exc).__name__,flush=True)
             return Reply(502,"actor_error")
         if code == "ok":
-            return Reply(200,audio=data,mime="audio/mpeg")
+            mime = "audio/mp4" if data[4:8] == b"ftyp" else "audio/mpeg"
+            print("Audio source", mime, len(data), flush=True)
+            return Reply(200,audio=data,mime=mime)
         if code == "rate_limited":
             return Reply(429,code,parse_delay(data) or 0)
         return Reply(502,code)
