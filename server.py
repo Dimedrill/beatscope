@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import re
@@ -5,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+from urllib.parse import quote, urlencode
+from urllib.request import urlopen
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -62,13 +65,27 @@ class Reply:
 
 
     mime: str = "audio/mp4"
+    title: str = ""
+
+
+def video_title(video, fallback=""):
+    query = urlencode({"url": "https://www.youtube.com/watch?v=" + video, "format": "json"})
+    try:
+        with urlopen("https://www.youtube.com/oembed?" + query, timeout=3) as response:
+            title = json.loads(response.read(65536)).get("title")
+            if isinstance(title, str) and title.strip():
+                return title.strip()
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        pass
+    return fallback if isinstance(fallback, str) else ""
 
 def fetch(video):
     token = os.environ.get("APIFY_TOKEN","").strip()
     if token:
         from apify_audio import run
         try:
-            code, data = run(video, token)
+            metadata = {}
+            code, data = run(video, token, metadata)
         except TimeoutError:
             return Reply(504, "timeout")
         except Exception as exc:
@@ -77,7 +94,7 @@ def fetch(video):
         if code == "ok":
             mime = "audio/mp4" if data[4:8] == b"ftyp" else "audio/mpeg"
             print("Audio source", mime, len(data), flush=True)
-            return Reply(200,audio=data,mime=mime)
+            return Reply(200,audio=data,mime=mime,title=video_title(video, metadata.get("title")))
         if code == "rate_limited":
             return Reply(429,code,parse_delay(data) or 0)
         return Reply(502,code)
@@ -103,7 +120,7 @@ def fetch(video):
             return Reply(502, "source_error")
         if not target.exists() or not 0 < target.stat().st_size <= 32*1024**2:
             return Reply(502, "limits")
-        return Reply(200, audio=target.read_bytes())
+        return Reply(200, audio=target.read_bytes(), title=video_title(video))
 
 
 class ImportQueue:
@@ -178,7 +195,7 @@ class App(SimpleHTTPRequestHandler):
     def end_headers(self):
         if self.headers.get("Origin") == ORIGIN:
             self.send_header("Access-Control-Allow-Origin", ORIGIN)
-            self.send_header("Access-Control-Expose-Headers", "Retry-After")
+            self.send_header("Access-Control-Expose-Headers", "Retry-After, X-Video-Title")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -216,6 +233,8 @@ class App(SimpleHTTPRequestHandler):
             self.send_header("Retry-After", str(result.delay))
         self.send_header("Content-Type",result.mime if result.audio else "application/json")
         self.send_header("Content-Length",str(len(body)))
+        if result.title:
+            self.send_header("X-Video-Title", quote(result.title[:200], safe="", errors="replace"))
         self.send_header("Cache-Control","no-store")
         self.end_headers()
         self.wfile.write(body)

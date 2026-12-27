@@ -1,6 +1,6 @@
 const $=q=>document.querySelector(q), msg=t=>$('#status').textContent=t
 const audio=$('audio'), file=$('#file'),url=$('#url'),go=$('#go'),save=$('#save')
-let local=false, format='MP3', track,selected,base
+let local=false, format='MP3', track,selected,base,filename
 const pages=location.hostname.endsWith('.github.io')
 const api=pages?'https://beatscope-dimedrill.onrender.com':''
 let busy=false,previous=null,until=0,timer
@@ -80,12 +80,28 @@ async function source(){
  const id=host==='youtu.be'?u.pathname.slice(1):host==='youtube.com'?(u.pathname==='/watch'?u.searchParams.get('v'):u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1]):''
  if(!/^[\w-]{11}$/.test(id||''))throw 'Нужна ссылка на один ролик YouTube.'
 
- base='BeatScope-'+id
- if(previous?.id===id)return previous.blob
- msg('Жду очередь и получаю аудио… После простоя запуск может занять до двух минут.')
- const blob=await importAudio(id)
- previous={id,blob}
- return blob
+ if(previous?.id!==id){
+   msg('Жду очередь и получаю аудио… После простоя запуск может занять до двух минут.')
+   previous={id,...await importAudio(id)}
+ }
+ base=previous.title||'BeatScope-'+id
+ return previous.blob
+}
+function fileStem(title,id,{tempo,key}){
+ const suffix=[tempo&&tempo+' BPM',key].filter(Boolean).map(s=>' - '+s).join('')
+ const clean=title.replace(/[<>:"/\\|?*\x00-\x1f\u202a-\u202e\u2066-\u2069]+/g,' ')
+   .replace(/\s+/g,' ').trim().replace(/^[. ]+|[. ]+$/g,'')
+ // Leave room for the analysis and extension even with multibyte titles.
+ const utf8=new TextEncoder()
+ let name='',bytes=utf8.encode(suffix).length
+ for(const char of clean){
+   bytes+=utf8.encode(char).length
+   if(bytes>235)break
+   name+=char
+ }
+ name=name.replace(/[. ]+$/g,'')||'BeatScope-'+id
+ if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name))name='_'+name
+ return name+suffix
 }
 async function importAudio(id,retry=true){
  let r,reason
@@ -93,7 +109,11 @@ async function importAudio(id,retry=true){
    r=await fetch(api+'/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),signal:AbortSignal.timeout(340000)})
    if(r.ok){
      const data=await r.blob()
-     if(data.size&&!data.type.startsWith('text/'))return data
+     if(data.size&&!data.type.startsWith('text/')){
+       let title=''
+       try{title=decodeURIComponent(r.headers.get('X-Video-Title')||'').trim()}catch{}
+       return {blob:data,title}
+     }
      reason='invalid_audio'
    }else{
      const detail=await r.json().catch(()=>({}))
@@ -153,6 +173,7 @@ $('form').onsubmit=async ev=>{
      for(let i=0;i<x.length;i++)x[i]=(x[i]+y[i])/2
    }
    const r=await run({x})
+   if(!local)filename=fileStem(base,previous.id,r)
    msg(r.tempo||r.key?'':'Недостаточно данных. Попробуй фрагмент с мелодией и ударными от 15 секунд.')
    $('#bpm').textContent=r.tempo?r.tempo+' BPM':'—'
    $('#alt').textContent=r.tempo?(r.weak?'Проверь также ':'Другой счёт · ')+ +(r.tempo*(r.tempo>=110?.5:2)).toFixed(2)+' BPM':''
@@ -171,7 +192,7 @@ save.onclick=async()=>{
    const ch=Array.from({length:Math.min(2,track.numberOfChannels)},(_,i)=>track.getChannelData(i))
    const a=document.createElement('a')
    const original=!local&&format==='MP3'&&previous?.blob.type==='audio/mpeg'
-   a.href=URL.createObjectURL(original?previous.blob:await run({format,ch}));a.download=base+'.'+format.toLowerCase();a.click()
+   a.href=URL.createObjectURL(original?previous.blob:await run({format,ch}));a.download=filename+'.'+format.toLowerCase();a.click()
    setTimeout(()=>URL.revokeObjectURL(a.href),60000);msg('')
  }catch{msg('Не удалось сохранить файл. Попробуй другой формат.')}finally{lock(false)}
 }

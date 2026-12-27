@@ -1,4 +1,6 @@
 import io, sys, time, threading, urllib.request, urllib.error, subprocess
+import json
+from urllib.parse import unquote
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
@@ -69,10 +71,14 @@ def post(data):
         resp=ex
     with resp:
         assert resp.headers["Access-Control-Allow-Origin"]==server.ORIGIN
+        if resp.status==200:
+            assert unquote(resp.headers["X-Video-Title"])=="Тест / 100%"
+            assert "X-Video-Title" in resp.headers["Access-Control-Expose-Headers"]
         return resp.status,resp.read(),resp.headers.get("Retry-After")
 valid=b'{"id":"AbCdEfG1234"}'
 assert post(b'{"id":"invalid"}')[0]==400
-with patch("server.subprocess.run") as proc:
+with patch("server.subprocess.run") as proc,patch("server.urlopen") as metadata:
+    metadata.return_value.__enter__.return_value.read.return_value=json.dumps({"title":"Тест / 100%"}).encode()
     def fake(args,**kw):
         Path(args[-1]).write_bytes(b"audio")
         return subprocess.CompletedProcess(args,0,stderr=b"")

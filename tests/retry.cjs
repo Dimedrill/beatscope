@@ -1,5 +1,12 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
 const code=fs.readFileSync(__dirname+'/../docs/app.js','utf8')
+const stem=vm.runInNewContext(code.slice(code.indexOf('function fileStem'),code.indexOf('async function importAudio'))+';fileStem',{TextEncoder})
+const analysis={tempo:140.5,key:'F# минор'}
+assert.equal(stem('Бит: "Ночь" / Demo','id',analysis),'Бит Ночь Demo - 140.5 BPM - F# минор')
+assert.equal(stem('NUL','id',{}),'_NUL')
+assert.equal(stem('???','id',{tempo:92}),'BeatScope-id - 92 BPM')
+const long=stem('🎵'.repeat(100),'id',analysis)
+assert.ok(Buffer.byteLength(long)<240 && long.endsWith(' - 140.5 BPM - F# минор'))
 async function check(first,count,success){
  let calls=0
  const ctx={api:'',until:0,msg(){},pause(){},console,AbortSignal,
@@ -9,7 +16,7 @@ async function check(first,count,success){
  }
  vm.runInNewContext(code.slice(code.indexOf('async function importAudio'),code.indexOf('function run(')),ctx)
  const result=ctx.importAudio('sample')
- if(success)assert.equal((await result).size,4)
+ if(success)assert.equal((await result).blob.size,4)
  else await assert.rejects(result)
  assert.equal(calls,count)
 }

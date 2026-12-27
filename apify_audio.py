@@ -17,23 +17,26 @@ VIDEO_LIMIT = 128 * 1024**2
 _links = {}  # Access serialized by ImportQueue. Never log signed URLs.
 
 
-def run(video, token):
+def run(video, token, metadata=None):
     # FastSaver's "audio" and "m4a" modes can both deliver MP3.
-    result = request_track(video, token, "480p")
+    result = request_track(video, token, "480p", metadata)
     if result[0] in ("no_track", "video_limit", "unavailable"):
         print("MP3 fallback", result[0], flush=True)
-        return request_track(video, token, "mp3")
+        return request_track(video, token, "mp3", metadata)
     return result
 
 
-def request_track(video, token, quality):
+def request_track(video, token, quality, metadata):
     now = time.monotonic()
-    for key, (expires, _) in list(_links.items()):
+    for key, (expires, _, _) in list(_links.items()):
         if expires <= now:
             del _links[key]
     key = (video, quality)
     if key in _links:
-        return retrieve(_links.pop(key)[1])
+        _, address, title = _links.pop(key)
+        if metadata is not None:
+            metadata["title"] = title
+        return retrieve(address)
     conn = http.client.HTTPSConnection("api.apify.com", timeout=90)
     try:
         payload = {"urls": ["https://www.youtube.com/watch?v=" + video], "format": quality}
@@ -58,7 +61,10 @@ def request_track(video, token, quality):
     if not item.get("ok") or not item.get("download_url"):
         return "unavailable", None
     address = item["download_url"]
-    _links[key] = (time.monotonic()+60, address)
+    title = item.get("title") or re.sub(r"\.(mp4|mp3|m4a|webm)$", "", str(item.get("filename") or ""), flags=re.I)
+    if metadata is not None:
+        metadata["title"] = title
+    _links[key] = (time.monotonic()+60, address, title)
     result = retrieve(address)
     if result[0] not in ("ok", "download_error", "invalid_audio"):
         _links.pop(key, None)
