@@ -1,9 +1,11 @@
-FROM ghcr.io/imputnet/cobalt:11
-USER root
-RUN apk add --no-cache python3
-WORKDIR /beatscope
-COPY server.py cobalt_client.py ./
+FROM node:22-bookworm-slim AS node
+FROM python:3.12-slim-bookworm
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY server.py .
 COPY docs docs
-ENV HOST=0.0.0.0 PORT=8080 API_LISTEN_ADDRESS=127.0.0.1 API_PORT=9000 API_URL=http://127.0.0.1:9000/ DURATION_LIMIT=600 IMPORT_ENGINE=cobalt PYTHONDONTWRITEBYTECODE=1
-USER node
-CMD ["sh", "-c", "(cd /app && exec node src/cobalt.js) & exec python3 server.py"]
+ENV HOST=0.0.0.0 PORT=8080
+USER 10001
+CMD ["python", "server.py"]
