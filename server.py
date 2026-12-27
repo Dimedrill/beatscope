@@ -54,6 +54,9 @@ class App(SimpleHTTPRequestHandler):
                 proc = subprocess.run(args, timeout=100, stderr=subprocess.PIPE)
                 if proc.returncode or not target.exists() or not 0 < target.stat().st_size <= 32*1024**2:
                     detail = proc.stderr.lower() if isinstance(proc.stderr, bytes) else b""
+                    if detail:
+                        diagnostic = re.sub(rb"https?://\S+|[\w-]{11,}", b"[...]", detail)
+                        print("Audio import:", diagnostic[-750:].decode("utf-8","replace"), flush=True)
                     # Expose only fixed categories. Never return video URLs or raw logs.
                     reason = "source_error" if proc.returncode else "limits"
                     for token, code in [(b"not a bot","verification"), (b"sign in","verification"),
