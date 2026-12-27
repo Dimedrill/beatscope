@@ -1,6 +1,9 @@
 """Apify Actor client. Never forward the bearer token to a download host."""
 import http.client
+import ipaddress
 import json
+import re
+import socket
 import time
 from urllib.parse import urlsplit, urljoin
 
@@ -48,19 +51,46 @@ def run(video, token):
     return result
 
 
+def download_connection(u, first):
+    host = u.hostname or ""
+    if (u.scheme != "https" or u.port not in (443, None) or u.username is not None
+            or not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}", host)):
+        return None
+    if first and host != "fastsaver.io" and not host.endswith(".fastsaver.io"):
+        return None
+    # Resolve once. Connect to the checked IPv4 address, retaining the DNS
+    # name for TLS certificate verification, SNI and the Host header.
+    records = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)
+    addresses = [ipaddress.IPv4Address(record[4][0]) for record in records]
+    if not addresses or any(not ip.is_global or ip.is_multicast or ip.is_reserved
+                            or ip in ipaddress.ip_network("192.0.0.0/24") for ip in addresses):
+        return None
+    conn = http.client.HTTPSConnection(host, timeout=35)
+    conn._create_connection = lambda addr, timeout, source_address: socket.create_connection(
+        (str(addresses[0]), 443), timeout, source_address)
+    return conn
+
+
 def retrieve(address):
-    for _ in range(4):
-        u = urlsplit(address)
-        if (u.scheme != "https" or u.port not in (443,None) or u.username is not None
-                or not u.hostname or not (u.hostname == "fastsaver.io" or u.hostname.endswith(".fastsaver.io"))):
-            return "download_host", None
-        conn = http.client.HTTPSConnection(u.hostname, timeout=35)
+    for hop in range(4):
         try:
-            conn.request("GET",u.path + ("?" + u.query if u.query else ""))
+            u = urlsplit(address)
+            conn = download_connection(u, hop == 0)
+        except ValueError:
+            return "download_host", None
+        if conn is None:
+            print("Rejected audio destination at hop", hop, "https", u.scheme == "https",
+                  "default port", u.port in (None,443), flush=True)
+            return "download_host", None
+        try:
+            conn.request("GET",(u.path or "/") + ("?" + u.query if u.query else ""))
             resp = conn.getresponse()
             print("Audio download HTTP", resp.status, flush=True)
             if resp.status in (301,302,303,307,308):
-                address = urljoin(address,resp.getheader("Location",""))
+                location = resp.getheader("Location")
+                if not location:
+                    return "download_error", None
+                address = urljoin(address,location)
                 continue
             if resp.status == 429:
                 return "rate_limited", resp.getheader("Retry-After")
