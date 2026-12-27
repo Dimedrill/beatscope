@@ -20,10 +20,18 @@ with patch.dict(os.environ,APIFY_TOKEN="example"),patch("apify_audio.http.client
     reply=server.fetch("DTi8wZ1a1TA")
     assert reply.audio==audio and reply.mime=="audio/mpeg"
     assert "example" not in str(conn.request.call_args_list[-1])
+    conn.getresponse.side_effect=[response(audio)]
+    assert server.fetch("DTi8wZ1a1TA").audio==audio
+    assert conn.request.call_count==3 and conn.request.call_args.args[0]=="GET"
     conn.getresponse.side_effect=[response(item),response(b"",302,"https://invalid.example/")]
     assert server.fetch("DTi8wZ1a1TA").error=="download_host"
     conn.getresponse.side_effect=[response(b"",429,"120")]
     assert server.fetch("DTi8wZ1a1TA").delay==120
     conn.getresponse.side_effect=[response(item),response(b"HTML")]
     assert server.fetch("DTi8wZ1a1TA").error=="invalid_audio"
+    conn.getresponse.side_effect=[response(audio)]
+    assert server.fetch("DTi8wZ1a1TA").audio==audio
+    conn.getresponse.side_effect=[response(item),response(b"",503),response(audio)]
+    assert server.fetch("DTi8wZ1a1TA").error=="download_error"
+    assert server.fetch("DTi8wZ1a1TA").audio==audio
     print("PASS: MP3, bearer isolation, redirect rejection, 429, bad media")

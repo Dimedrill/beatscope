@@ -206,6 +206,8 @@ class App(SimpleHTTPRequestHandler):
             SLOTS.release()
 
     def reply(self, result):
+        if result.error:
+            print("Import failed", result.status, result.error, flush=True)
         body = result.audio or json.dumps({"error": result.error, "retryAfter": result.delay}).encode()
         self.send_response(result.status)
         if result.delay:

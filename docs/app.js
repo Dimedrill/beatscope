@@ -29,9 +29,13 @@ addEventListener('storage',e=>{if(e.key===pauseKey){until=Number(e.newValue)||0;
 function reset(){
  msg('');track=null;audio.pause();URL.revokeObjectURL(audio.src);audio.removeAttribute('src');$('article').hidden=true
 }
+const intro=$('main p').textContent
 function mode(v){
  reset();local=v;$('#local').classList.toggle('on',v);$('#tube').classList.toggle('on',!v)
  $('#urlbox').hidden=v;$('#drop').hidden=!v;url.disabled=v
+ $('.row').hidden=save.hidden=v
+ audio.controlsList?.toggle('nodownload',v)
+ $('main p').textContent=v?'Узнай BPM и тональность своего файла':intro
  $('#notice').textContent=v?'Файл обрабатывается в браузере и остаётся на устройстве.':'Используй только свои видео или те, которые разрешено скачивать.'
  refresh()
 }
@@ -71,15 +75,42 @@ async function source(){
  base='BeatScope-'+id
  if(previous?.id===id)return previous.blob
  msg('Жду очередь и получаю аудио… После простоя запуск может занять до двух минут.')
- const r=await fetch(api+'/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),signal:AbortSignal.timeout(340000)}).catch(()=>null)
- if(!r?.ok){
-   const detail=r && await r.json().catch(()=>({}))
-   const reason=detail?.error
-   if(r?.status===429||reason==='rate_limited'){
-     pause(Number(r.headers.get('Retry-After'))||detail?.retryAfter||60)
-     throw reason==='rate_limited'?'YouTube временно ограничил запросы. После паузы нажми «Анализировать».':'Очередь заполнена. Повтори попытку после паузы.'
+ const blob=await importAudio(id)
+ previous={id,blob}
+ return blob
+}
+async function importAudio(id,retry=true){
+ let r,reason
+ try{
+   r=await fetch(api+'/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),signal:AbortSignal.timeout(340000)})
+   if(r.ok){
+     const data=await r.blob()
+     if(data.size&&!data.type.startsWith('text/'))return data
+     reason='invalid_audio'
+   }else{
+     const detail=await r.json().catch(()=>({}))
+     reason=detail?.error
+     if(r.status===429||reason==='rate_limited'){
+       pause(Number(r.headers.get('Retry-After'))||detail?.retryAfter||60)
+       throw 'Слишком много запросов. После паузы нажми «Анализировать».'
+     }
    }
-   const explanation={
+ }catch(e){
+   if(typeof e==='string')throw e
+   reason='network'
+ }
+ const transient=reason?['network','timeout','actor_error','download_error','invalid_audio','source_error'].includes(reason):[408,500,502,503,504].includes(r.status)
+ if(retry&&transient){
+   console.warn('Import retry',r?.status,reason)
+   msg('Временный сбой. Повторю запрос через 3 секунды…')
+   await new Promise(resolve=>setTimeout(resolve,3000))
+   if(Date.now()<until)throw 'Дождись окончания паузы.'
+   msg('Вторая попытка… Получаю аудио.')
+   return importAudio(id,false)
+ }
+ const explanation={
+     network:'Нет связи с сервером загрузки.',
+     timeout:'Сервер загрузки не успел ответить.',
      quota:'Исчерпан бесплатный лимит загрузок.',
      access:'Сервис загрузки требует настройки доступа.',
      verification:'YouTube требует подтверждения входа на сервере.',
@@ -90,10 +121,6 @@ async function source(){
      unavailable:'Ролик недоступен на YouTube.'
    }
    throw (explanation[reason]||'Не удалось получить аудио с YouTube.')+' Можно выбрать «Загрузить файл» и открыть оригинал, в том числе MP4.'
- }
- const blob=await r.blob()
- previous={id,blob}
- return blob
 }
 function run(data){
  return new Promise((ok,fail)=>{
@@ -130,6 +157,7 @@ $('form').onsubmit=async ev=>{
  finally{lock(false)}
 }
 save.onclick=async()=>{
+ if(local||busy||!track)return
  lock(true);msg('Подготовка файла…')
  try{
    const ch=Array.from({length:Math.min(2,track.numberOfChannels)},(_,i)=>track.getChannelData(i))
@@ -141,26 +169,50 @@ save.onclick=async()=>{
 }
 function show(html){$('#info').innerHTML=html;$('dialog').showModal()}
 $('#close').onclick=()=>$('dialog').close()
-$('#help').onclick=()=>show('<h2>Как это работает</h2>Выбери свой файл или укажи ссылку на доступный ролик до 10 минут. Нажми «Анализировать». После анализа можно прослушать запись и скачать MP3 (из ссылки — исходный MP3, при конвертации — 320 кбит/с) или WAV (16 бит, 44,1 кГц).<br><br>Для точности используй запись с чётким ритмом и гармонией. Темп 70 и 140 BPM может описывать один бит при разном счёте. Если тональность меняется, проверь куплет и припев отдельно.')
+$('#help').onclick=()=>show('<h2>Как это работает</h2>Выбери свой файл или укажи ссылку на доступный ролик до 10 минут. Нажми «Анализировать». После анализа можно прослушать запись. Для ссылок YouTube доступно скачивание MP3 или WAV (16 бит, 44,1 кГц).<br><br>Для точности используй запись с чётким ритмом и гармонией. Темп 70 и 140 BPM может описывать один бит при разном счёте. Если тональность меняется, проверь куплет и припев отдельно.')
 $('#about').onclick=()=>show('<h2>Обработка данных</h2>Анализ и экспорт выполняются на устройстве. Для импорта сервер передаёт публичную ссылку в Apify загрузчику coder2077. Ссылка и результат могут сохраняться в истории Apify. Не вводи приватные ссылки. Хостинг может вести журналы запросов.<br><br>Анализ · <a href="https://essentia.upf.edu/">Essentia</a><br>MP3 · <a href="https://lame.sourceforge.net/">LAME</a><br><a href="https://github.com/Dimedrill/beatscope">Исходный код и лицензии</a>')
-function draw(){
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
+let frame,last=-Infinity
+function animate(now){
+ if(document.hidden)return
+ if(now-last>=32){
+   draw(motion.matches?0:now/1000)
+   last=now
+ }
+ if(!motion.matches)frame=requestAnimationFrame(animate)
+}
+function restart(){
+ cancelAnimationFrame(frame)
+ last=-Infinity
+ animate(performance.now())
+}
+function draw(time){
  const c=$('canvas'),g=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight
- c.width=w*2;c.height=h*2;g.scale(2,2)
+ const scale=Math.min(devicePixelRatio,2)
+ if(c.width!==Math.round(w*scale)||c.height!==Math.round(h*scale)){
+   c.width=Math.round(w*scale);c.height=Math.round(h*scale)
+   g.setTransform(scale,0,0,scale,0,0)
+ }
+ g.clearRect(0,0,w,h)
+ const count=w<750?44:76
  for(let side of [0,1]){
    const glow=g.createRadialGradient(w*side,h*.54,0,w*side,h*.54,w*.32)
    glow.addColorStop(0,'#a4fc3619');glow.addColorStop(1,'#a4fc3600')
    g.fillStyle=glow;g.fillRect(0,0,w,h)
-   for(let j=0;j<90;j++){
-     let f=j/90
+   for(let j=0;j<count;j++){
+     let f=j/count
      g.beginPath()
-     for(let x=0;x<w*.46;x+=2){
+     for(let x=0;x<w*.46;x+=4){
        const t=x/w*14
-       const y=.53+.19*Math.sin(t*1.35+f*2.7+side*2.8-2.1)+.09*Math.sin(t*2.3-f*3+side)+.18*(f-.5)
+       const y=.53+.19*Math.sin(t*1.35+f*2.7+side*2.8-2.1+time*.49)+.09*Math.sin(t*2.3-f*3+side-time*.68)+.18*(f-.5)
        g.lineTo(side?w-x:x,h*(.54+(y-.54)*(1-x/w*2)))
      }
-     g.strokeStyle='rgba(186,255,68,'+((w<750?.06:.32)*(.35+.65*Math.sin(f*3.14)))+')'
+     g.strokeStyle='rgba(186,255,68,'+((w<750?.16:.34)*(.35+.65*Math.sin(f*3.14)))+')'
      g.lineWidth=.8;g.stroke()
    }
  }
 }
-onresize=draw;draw()
+motion.addEventListener('change',restart)
+document.addEventListener('visibilitychange',restart)
+addEventListener('resize',restart)
+restart()

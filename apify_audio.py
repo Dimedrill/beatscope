@@ -1,20 +1,29 @@
 """Apify Actor client. Never forward the bearer token to a download host."""
 import http.client
 import json
+import time
 from urllib.parse import urlsplit, urljoin
 
 PATH = ("/v2/actors/WzOol1rY8axvAo8Pg/run-sync-get-dataset-items"
         "?timeout=85&maxTotalChargeUsd=0.01&memory=256&limit=1")
 LIMIT = 32 * 1024**2
+_links = {}  # Access serialized by ImportQueue. Never log signed URLs.
 
 
 def run(video, token):
+    now = time.monotonic()
+    for key, (expires, _) in list(_links.items()):
+        if expires <= now:
+            del _links[key]
+    if video in _links:
+        return retrieve(_links.pop(video)[1])
     conn = http.client.HTTPSConnection("api.apify.com", timeout=90)
     try:
         payload = {"urls": ["https://www.youtube.com/watch?v=" + video], "format": "mp3"}
         conn.request("POST", PATH, json.dumps(payload), {
             "Content-Type":"application/json", "Authorization":"Bearer " + token})
         resp = conn.getresponse()
+        print("Apify actor HTTP", resp.status, flush=True)
         if resp.status == 429:
             return "rate_limited", resp.getheader("Retry-After")
         if resp.status in (401,403):
@@ -22,7 +31,7 @@ def run(video, token):
         if resp.status == 402:
             return "quota", None
         if not 200 <= resp.status < 300:
-            return "actor_error", None
+            return ("actor_error" if resp.status >= 500 or resp.status == 408 else "actor_rejected"), None
         rows = json.loads(resp.read(262144))
     finally:
         conn.close()
@@ -31,7 +40,12 @@ def run(video, token):
     item = rows[0]
     if not item.get("ok") or item.get("format") != "mp3" or not item.get("download_url"):
         return "unavailable", None
-    return retrieve(item["download_url"])
+    address = item["download_url"]
+    _links[video] = (time.monotonic()+60, address)
+    result = retrieve(address)
+    if result[0] not in ("ok", "download_error", "invalid_audio"):
+        _links.pop(video, None)
+    return result
 
 
 def retrieve(address):
@@ -44,11 +58,14 @@ def retrieve(address):
         try:
             conn.request("GET",u.path + ("?" + u.query if u.query else ""))
             resp = conn.getresponse()
+            print("Audio download HTTP", resp.status, flush=True)
             if resp.status in (301,302,303,307,308):
                 address = urljoin(address,resp.getheader("Location",""))
                 continue
+            if resp.status == 429:
+                return "rate_limited", resp.getheader("Retry-After")
             if resp.status != 200:
-                return "download_error", None
+                return ("download_error" if resp.status >= 500 or resp.status == 408 else "download_rejected"), None
             expected = resp.getheader("Content-Length")
             if expected and int(expected)>LIMIT:
                 return "limits", None

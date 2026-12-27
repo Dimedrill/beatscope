@@ -43,3 +43,41 @@ dialog{max-width:min(500px,92%);padding:26px;line-height:1.65}dialog::backdrop{b
 @media(max-width:620px){header{height:66px}header strong{font-size:19px;gap:5px}header button,footer{font-size:12px}section{padding:0 15px 18px;border-radius:18px}nav button{height:57px;font-size:13px;gap:6px}nav{margin-bottom:18px}#urlbox{padding:0 9px;gap:4px}#urlbox svg{display:none}input,.row{font-size:13px}.formats button,#paste{padding:8px 10px}p{max-width:320px;margin:14px auto 28px}h1{font-size:9.1vw}small{font-size:12px}canvas{top:0;height:100svh}.stats strong{font-size:20px}}
 .fallback{margin:14px auto 0;color:var(--green);font-size:15px}
 #countdown{margin-top:16px;color:var(--green);font-size:14px;font-variant-numeric:tabular-nums}
+#drop{margin-bottom:26px;grid-template-columns:minmax(0,1fr)}
+audio{min-width:0;max-width:100%}
+@media(max-width:620px){
+ header,footer{margin:0 4%;flex-shrink:0}
+ header button,footer button,.fallback,#close{min-height:44px}
+ main{padding:clamp(22px,5svh,54px) 0}
+ canvas{height:clamp(270px,44svh,400px);top:3svh}
+ p{text-wrap:balance;line-height:1.5;margin:12px auto 24px}
+ nav button{font-size:clamp(12px,3.55vw,15px)}
+ nav svg{width:18px;height:18px}
+ #urlbox{height:58px;padding:0 6px 0 12px}
+ input{font-size:16px}
+ #paste,.formats button{min-height:44px}
+ #drop{margin-bottom:18px;height:120px;padding:0 10px}
+ .row{margin:16px 0 18px;gap:6px;flex-wrap:wrap}
+ .formats button{min-width:54px}
+ .primary{height:52px;font-size:16px}
+ #notice{max-width:34ch;line-height:1.5;margin-top:16px}
+ .stats{gap:10px;margin:18px 0 0}
+ .stats div{min-width:0}
+ .stats strong{font-size:clamp(17px,5vw,22px)}
+ #save{margin-top:20px}
+ footer{padding-bottom:env(safe-area-inset-bottom);height:calc(58px + env(safe-area-inset-bottom))}
+ dialog{padding:18px;font-size:15px}
+ #close{width:44px}
+}
+@media(max-width:360px){
+ header button{font-size:11px;gap:4px}
+ header strong{font-size:17px}
+ nav button{gap:4px}
+ .row{font-size:12px}
+ .formats button{min-width:46px;padding:6px}
+ .stats{display:grid;gap:15px}
+ .stats div{width:100%}
+}
+@media(max-height:500px) and (orientation:landscape){
+ header{height:54px}main{padding:12px 0 24px}p{margin:8px auto 16px}
+}
